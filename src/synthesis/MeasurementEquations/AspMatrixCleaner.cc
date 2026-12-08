@@ -158,6 +158,7 @@ Int AspMatrixCleaner::aspclean(Matrix<Float>& model,
                          Bool /*showProgress*/)
 {
   AlwaysAssert(model.shape()==itsDirty->shape(), AipsError);
+  beginMinorCycle();
 
   LogIO os(LogOrigin("AspMatrixCleaner", "aspclean()", WHERE));
   os << LogIO::NORMAL1 << "Asp clean algorithm" << LogIO::POST;
@@ -271,6 +272,15 @@ Int AspMatrixCleaner::aspclean(Matrix<Float>& model,
     os << LogIO::NORMAL3 << "Making optimized scale " << itsOptimumScaleSize << " at location " << itsPositionOptimum << LogIO::POST;
 
     optimizeComponent();
+    if (endMinorCycleRequested())
+    {
+      os << "AspClean2026 stopped the minor cycle after three positive deltaF_gain values" << LogIO::POST;
+      converged = 2; // early exit only; no switch to Asp
+      break;
+    }
+    if (componentRejected())
+      continue; // no update, no legacy no-change/divergence bookkeeping
+
 
     // Legacy Asp-CLEAN represents a component as a scalar strength times a
     // scale image, so the base class normally materializes/FFTs that image

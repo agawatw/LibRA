@@ -137,7 +137,9 @@ void SDAlgorithmAspClean2026::takeOneStep(
   const Int result = itsCleaner.aspclean(model);
   iterdone = itsCleaner.numberIterations();
 
-  if (result == -1)
+  if (result == 2)
+    os << "AspClean2026 ended its minor cycle after three rejected worsening components" << LogIO::POST;
+  else if (result == -1)
     os << LogIO::WARN << "AspClean2026 minor cycle stopped in point mode"
        << LogIO::POST;
   else if (result == -2)

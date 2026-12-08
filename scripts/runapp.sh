@@ -1,4 +1,4 @@
-#!/bin/bash
+# !/bin/bash
 # Copyright (C) 2024
 # Associated Universities, Inc. Washington DC, USA.
 #
@@ -61,7 +61,7 @@ do
 done
 
 # Get imagename from the input parameter file
-eval "`grep imagename.*\= ${input_file} | sed 's/ //g'`"
+eval "`grep ^imagename.*\= ${input_file} | sed 's/ //g'`"
 
 case "$mode" in
     weight | psf | residual)
@@ -92,9 +92,20 @@ case "$mode" in
         ;;
 esac
 
-${app} help=def,${logname}.def &> ${logname}.log
+"${app}" "help=def,${logname}.def" > "${logname}.log" 2>&1
+#gdb -batch -ex "run" -ex "bt full" --args ${app} help=def,${logname}.def &> ${logname}.log
+
+app_status=$?
+if [ "${app_status}" -ne 0 ]
+then
+    exit "${app_status}"
+fi
 if [ $mode = deconvolve ]
 then
-    grep "Reached global stopping criteria\|Reached n-sigma threshold" ${logname}.log
-    [ "$?" -eq "0" ] && touch stopIMCycles
+    if grep -q "Reached global stopping criteria\|Reached n-sigma threshold" "${logname}.log"
+    then
+        touch stopIMCycles
+    fi
 fi
+
+exit 0

@@ -30,6 +30,7 @@
 #define SYNTHESIS_ASPCLEAN2026_H
 
 #include <synthesis/MeasurementEquations/AspMatrixCleaner.h>
+#include <synthesis/MeasurementEquations/AspComponentQuality.h>
 
 namespace casa {
 
@@ -78,7 +79,14 @@ public:
   casacore::Bool useHogbomFallback() const override;
   casacore::Bool useLegacyScaleImagePath() const override;
 
+protected:
+  void beginMinorCycle() override;
+  casacore::Bool componentRejected() const override { return itsRejectComponent; }
+  casacore::Bool endMinorCycleRequested() const override { return itsQuality.switchRequested(); }
+
 private:
+  AspComponentQuality itsQuality;
+  casacore::Bool itsRejectComponent = false;
 
   casacore::Bool insideCleanWindow(casacore::Int i, casacore::Int j) const;
 

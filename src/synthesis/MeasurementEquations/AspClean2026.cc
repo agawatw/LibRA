@@ -740,8 +740,15 @@ void AspClean2026::lbfgsObjective(
 }*/
 
 
+void AspClean2026::beginMinorCycle()
+{
+  itsQuality.reset();
+  itsRejectComponent = false;
+}
+
 void AspClean2026::optimizeComponent()
 {
+  itsRejectComponent = false;
   extractResidualPeak();
   std::cerr << "[AspClean2026 peak]"
           << " peakValue=" << itsPeakValue
@@ -757,6 +764,7 @@ void AspClean2026::optimizeComponent()
 
   if (itsPeakValue == 0.0f)
   {
+    itsQuality.reset();
     itsStrengthOptimum = 0.0f;
     return;
   }
@@ -1096,8 +1104,42 @@ void AspClean2026::optimizeComponent()
             << " epsFrac=" << itsEpsFrac
             << std::endl;
 
-  itsStrengthOptimum =
-      max(abs(itsResidualComponent));
+  double dotRC = 0.0, normC2 = 0.0, normR2 = 0.0;
+  for (Int j = blcDirty(1); j <= trcDirty(1); ++j)
+    for (Int i = blcDirty(0); i <= trcDirty(0); ++i)
+    {
+      if (!insideCleanWindow(i, j)) continue;
+      const double r = static_cast<double>((*itsDirty)(i, j));
+      const double c = static_cast<double>(itsConvolvedComponent(i, j));
+      dotRC += r * c;
+      normC2 += c * c;
+      normR2 += r * r;
+    }
+  itsRejectComponent = !itsQuality.evaluate(dotRC, normC2, normR2,
+                                           static_cast<double>(itsGain));
+  const double deltaF_gain = itsQuality.delta();
+  const double relativeImprovement = normR2 > 0.0 ? -deltaF_gain / normR2 : 0.0;
+  std::cerr << "[AspClean2026 component quality]"
+            << " frac=" << itsFrac << " epsFrac=" << itsEpsFrac
+            << " dotRC=" << dotRC << " normC2=" << normC2
+            << " deltaF_gain=" << deltaF_gain
+            << " relativeImprovement=" << relativeImprovement
+            << " consecutivePositive=" << itsQuality.positiveCount() << std::endl;
+  if (itsRejectComponent)
+  {
+    itsResidualComponent = 0.0f;
+    itsConvolvedComponent = 0.0f;
+    itsStrengthOptimum = 0.0f;
+    std::cerr << "[AspClean2026 REJECT COMPONENT] deltaF_gain="
+              << deltaF_gain << std::endl;
+    if (!itsQuality.finite())
+      throw AipsError("AspClean2026 component quality is non-finite");
+    if (itsQuality.switchRequested())
+      std::cerr << "[AspClean2026 EARLY EXIT] three consecutive positive deltaF_gain values; "
+                << "no algorithm switch requested" << std::endl;
+    return;
+  }
+  itsStrengthOptimum = max(abs(itsResidualComponent));
 }
 
 
@@ -1107,7 +1149,7 @@ void AspClean2026::updateModelAndResidual(
     const Matrix<Float>& /*scale*/,
     const Matrix<Complex>& /*scaleXfr*/)
 {
-  if (itsPeakValue == 0.0f)
+  if (itsRejectComponent || itsPeakValue == 0.0f)
     return;
 
   // Eq. 30 and 31: the optimized component already contains 

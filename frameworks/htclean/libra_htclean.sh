@@ -166,7 +166,10 @@ else
     libraBIN=${LIBRAHOME}
 fi
 
-mkdir -p ${logdir}
+mkdir -p ${logdir}.log
+
+rm -rf state.txt
+rm -rf casa-2026*
 
 griddingAPP=${libraBIN}/roadrunner
 deconvolutionAPP=${libraBIN}/hummbee
@@ -175,6 +178,41 @@ normalizationAPP=${libraBIN}/dale
 # We should make this logic a bit more friendly, like:
 #      Use local copy if found, else use the following setting.
 runApp=$(dirname $(readlink -f $0))/runapp.sh
+hybridController="$(dirname "$(readlink -f "$0")")/hybrid_asp_switch.py"
+hybridHistory="${imagename}.hybrid.json"
+hybridEnabled=false
+# Only Asp2026 opts into the one-way hybrid policy. Other algorithms run as before.
+if [ "$(awk -F= '/^[[:space:]]*deconvolver[[:space:]]*=/ {v=$2; sub(/#.*/, "", v); gsub(/[[:space:]\047\042]/, "", v)} END {print v}' "${input_file}")" = "asp2026" ]
+then
+    hybridEnabled=true
+fi
+
+runStep()
+{
+    if ! "${runApp}" "$@"
+    then
+        echo "Imaging step failed: $*"
+        exit 1
+    fi
+}
+
+prepareHybrid()
+{
+    hybridInput="${input_file}"
+    if ${hybridEnabled}
+    then
+        hybridInput="${logdir}/hybrid_imcycle${i}.def"
+        if ! "${CASA:-casa}" --nogui --nologger -c "${hybridController}" \
+            --input "${input_file}" --output "${hybridInput}" \
+            --history "${hybridHistory}" --cycle "${i}" "$@" \
+            > "${logdir}/hybrid_imcycle${i}.log" 2>&1
+        then
+            echo "Hybrid controller failed. See ${logdir}/hybrid_imcycle${i}.log."
+            exit 1
+        fi
+    fi
+}
+
 
 # restart=1 will pick up files from an existing htclean run and continue CLEANing
 # set start_index to the current number of imaging cycles + 1 (next imaging cycle after restart)
@@ -189,28 +227,30 @@ echo "Using deconvolution application: "${deconvolutionAPP}
 echo "Using normalization application: "${normalizationAPP}
 echo ""
 
-if [ -e stopIMCyles ]
+if [ -e stopIMCycles ]
 then
-    echo "Found file stopIMCyles, indicating that this is a previously used working directory. Please remove this file and any images from previous runs before running $0."
+    echo "Found file stopIMCycles, indicating that this is a previously used working directory. Please remove this file and any images from previous runs before running $0."
     exit 1
 fi
 
 if [ "$restart" -eq "0" ]
 then
     # makeWeights
-    ${runApp} ${griddingAPP} weight ${input_file} ${logdir}
+    runStep "${griddingAPP}" weight "${input_file}" "${logdir}"
   
     # makePSF
-    ${runApp} ${griddingAPP} psf ${input_file} ${logdir}
+    runStep "${griddingAPP}" psf "${input_file}" "${logdir}"
 
     # normalize the PSF and make primary beam
-    ${runApp} ${normalizationAPP} normalize ${input_file} ${logdir} -t psf
+    runStep "${normalizationAPP}" normalize "${input_file}" "${logdir}" -t psf
 
     # make dirty image
-    ${runApp} ${griddingAPP} residual ${input_file} ${logdir} -c 0
+    runStep "${griddingAPP}" residual "${input_file}" "${logdir}" -c 0
 
     # normalize the residual
-    ${runApp} ${normalizationAPP} normalize ${input_file} ${logdir} -t residual -c 0
+    runStep "${normalizationAPP}" normalize "${input_file}" "${logdir}" -t residual -c 0
+    
+     cp -r ${imagename}.residual ${imagename}.dirty.cycle0
 else
     echo "Doing only the update step..."
 fi
@@ -219,8 +259,15 @@ i=$start_index
 
 while [ ! -f stopIMCycles ] && [ "${i}" -lt "${ncycle}" ]
 do
-    # run hummbee for updateModel deconvolution iterations
-    ${runApp} ${deconvolutionAPP} deconvolve ${input_file} ${logdir} -c ${i}
+    # Observe the newly normalized major-cycle residual before choosing the
+    # minor-cycle algorithm. Reset only this run's hybrid state on a fresh run.
+    if [ "${restart}" -eq 0 ] && [ "${i}" -eq "${start_index}" ]
+    then
+        prepareHybrid --reset
+    else
+        prepareHybrid
+    fi
+    runStep "${deconvolutionAPP}" deconvolve "${hybridInput}" "${logdir}" -c "${i}"
 
     # Work around to fix the NOOP in dale. This should be removed when the real code fix is in.
     if [ -d "${imagename}.model" ]
@@ -232,19 +279,27 @@ do
     fi
 
     # run dale to divide model by weights
-    ${runApp} ${normalizationAPP} normalize ${input_file} ${logdir} -t model -c ${i}
+    runStep "${normalizationAPP}" normalize "${input_file}" "${logdir}" -t model -c ${i}
+
+    # save model at each cycle for debugging
+    cp -r ${imagename}.divmodel ${imagename}.model.cycle${i}
 
     # run roadrunner for updateDir
-    ${runApp} ${griddingAPP} residual ${input_file} ${logdir} -m ${imagename}.divmodel -c ${i}
+    runStep "${griddingAPP}" residual "${input_file}" "${logdir}" -m "${imagename}.divmodel" -c "${i}"
 
     # run dale to divide residual by weights
-    ${runApp} ${normalizationAPP} normalize ${input_file} ${logdir} -t residual -c ${i}
-     
+    runStep "${normalizationAPP}" normalize "${input_file}" "${logdir}" -t residual -c ${i}
+  
+    # save residual at each cycle for debugging
+    cp -r ${imagename}.residual ${imagename}.dirty.cycle${i}
+
     i=$((i+1))
 done
 
-# run hummbee for restore
-${runApp} ${deconvolutionAPP} restore ${input_file} ${logdir}
+# Keep the same one-way hybrid choice for restoration, without
+# counting the final residual as another plateau observation.
+prepareHybrid --no-observe
+runStep "${deconvolutionAPP}" restore "${hybridInput}" "${logdir}"
 
 if [ "${OSGjob}" = "True" ]
 then

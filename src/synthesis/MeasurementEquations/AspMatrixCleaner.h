@@ -171,6 +171,11 @@ protected:
   // Child class should Call this after component selection and before the component is applied.
   // Asp components are already optimised by getActiveSetAspen().
   virtual void optimizeComponent();
+  // Alternative component algorithms may reject a candidate without updating
+  // the model, or request an early minor-cycle exit without switching algorithms.
+  virtual void beginMinorCycle() {}
+  virtual casacore::Bool componentRejected() const { return false; }
+  virtual casacore::Bool endMinorCycleRequested() const { return false; }
 
   using MatrixCleaner::findMaxAbs;
   using MatrixCleaner::findMaxAbsMask;
