@@ -302,7 +302,7 @@ Matrix<Float> AspClean2026::makeTanhComponent(
 }*/
 
 
-Matrix<Float> AspClean2026::convolveComponent(
+/*Matrix<Float> AspClean2026::convolveComponent(
     const Matrix<Float>& component)
 {
   // Forward FFT of the component.
@@ -362,9 +362,22 @@ Matrix<Float> AspClean2026::convolveComponent(
   }
 
   return convolved;
+}*/
+
+Matrix<Float> AspClean2026::convolveComponent(
+    const Matrix<Float>& component)
+{
+  Matrix<Complex> componentXfr;
+  fft.fft0(componentXfr, component);
+
+  Matrix<Complex> work((*itsXfr) * componentXfr);
+  Matrix<Float> convolved(component.shape());
+  fft.fft0(convolved, work, false);
+
+  // Undo the circular offset from the centered PSF.
+  fft.flip(convolved, true, false);
+  return convolved;
 }
-
-
 
 double AspClean2026::objectiveAndGradient(
     const Float frac,

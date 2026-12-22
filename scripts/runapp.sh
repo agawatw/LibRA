@@ -95,6 +95,7 @@ esac
 "${app}" "help=def,${logname}.def" > "${logname}.log" 2>&1
 #gdb -batch -ex "run" -ex "bt full" --args ${app} help=def,${logname}.def &> ${logname}.log
 
+# end early if apps give error
 app_status=$?
 if [ "${app_status}" -ne 0 ]
 then

@@ -187,6 +187,7 @@ then
     hybridEnabled=true
 fi
 
+# Make sure runApp executes without errors
 runStep()
 {
     if ! "${runApp}" "$@"
