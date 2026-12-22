@@ -189,12 +189,14 @@ def prepare(input_file, output_file, history_file, cycle,
              if line.partition('#')[0].partition('=')[0].strip() != 'deconvolver']
     lines.append(f'deconvolver = {selected}')
     
+    ''' TO DO: implement this later since this adds complexity not only 
+        for asp2026 -> asp, but also asp -> hogbom
     if original == 'asp2026' and selected == 'asp':
         # Replace the original gain instead of duplicating it.
         lines = [line for line in lines
             if line.partition('#')[0].partition('=')[0].strip() != 'gain']
         lines.append('gain = 0.2')
-
+    '''
     atomic_write(output_file, '\n'.join(lines) + '\n')
 
 
